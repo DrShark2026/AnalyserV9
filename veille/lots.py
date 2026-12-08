@@ -44,7 +44,7 @@ from collect_rss import SORTIE
 
 # nom du lot : (thèmes retenus, score minimal, articles par source au plus, les mieux notés,
 #               sources à posture_ia renseignée exemptées du score minimal, hors thème par défaut)
-LOTS = {"ia": ({"ia"}, 2, 6, True), "politique": ({"immigration", "religion", "mouvements_sociaux"}, 1, 3, False), "candidats": ({"presidentielle_2027"}, 1, 10, False)}
+LOTS = {"ia": ({"ia"}, 2, 6, True), "politique": ({"immigration", "religion", "mouvements_sociaux"}, 1, 3, False), "candidats": ({"presidentielle_2027"}, 1, 20, False)}
 
 
 def titre(a):
