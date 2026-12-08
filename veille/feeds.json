@@ -750,6 +750,19 @@
       "texte_complet": false,
       "theme_defaut": "presidentielle_2027",
       "actif": true
+    },
+    {
+      "nom": "Google News – Glucksmann",
+      "langue": "fr",
+      "pays": "FR",
+      "categorie": "information",
+      "orientation": "",
+      "degre": "modere",
+      "posture_ia": "",
+      "url": "https://news.google.com/rss/search?q=%22Rapha%C3%ABl%20Glucksmann%22&hl=fr&gl=FR&ceid=FR:fr",
+      "texte_complet": false,
+      "theme_defaut": "presidentielle_2027",
+      "actif": true
     }
   ]
 }
