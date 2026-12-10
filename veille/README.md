@@ -14,6 +14,8 @@ Le résultat arrive dans `corpus/veille_AAAA-MM-JJ.json`, prêt à coller dans l
 
 Un fil dont le certificat HTTPS est refusé (« self-signed certificate in certificate chain » : le réseau du moment intercepte la connexion, par exemple un portail Wi-Fi, un filtre ou un antivirus) est retenté une fois, 5 minutes après la fin des autres fils (`ATTENTE_CERTIFICAT` dans `collect_rss.py`) ; s'il échoue encore, il figure dans « Fils en échec » avec la mention « encore au nouvel essai ». `--test` ne retente pas. La vérification du certificat n'est jamais levée.
 
+Deux requêtes au même site sont espacées d'au moins 20 secondes (`ESPACEMENT_MEME_SITE` dans `collect_rss.py`) : les fils Google News se suivent dans `feeds.json` et Google répondait « HTTP Error 429: Too Many Requests » (Riner le 8 décembre, Glucksmann le 9). Un fil qui reçoit quand même un 429 est retenté une fois, avec les certificats refusés, 5 minutes après la fin des autres fils.
+
 Chaque article indique pourquoi il a été retenu : `mots_reperes` (les mots-clés trouvés), `score` (nombre de passages repérés, ceux du titre comptent double) et `dans_titre` (vrai si un mot-clé figure dans le titre). Rien n'est exclu sur ces critères : un score de 1 sans mot dans le titre signale en général une simple mention en passant.
 
 Un article dont le titre ou le début du chapô (300 premiers caractères) contient « Sponsored », « Partner content », « Contenu sponsorisé » ou « [Sponso] » (Numerama ; sans tenir compte des majuscules ni des accents) porte `categorie: "sponsorise"` au lieu de la catégorie du fil. Il reste dans le corpus, mais n'entre dans aucun lot et `complet.py` ne cherche pas son texte.

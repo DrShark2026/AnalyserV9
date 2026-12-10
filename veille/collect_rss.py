@@ -37,6 +37,9 @@ complet.py puis lots.py, qui prennent le dernier fichier, travaillent sur celui-
 Un fil dont le certificat est refusé (réseau qui intercepte le HTTPS : portail
 Wi-Fi, filtre, antivirus) est retenté une fois, ATTENTE_CERTIFICAT (5 min) après la
 fin des autres fils ; pas en --test. La vérification du certificat n'est jamais levée.
+Deux requêtes au même site sont espacées d'ESPACEMENT_MEME_SITE (20 s) : les fils
+Google News se suivent dans feeds.json et Google répondait « 429 Too Many Requests ».
+Un fil qui reçoit quand même un 429 est retenté une fois avec les certificats refusés.
 Un article déjà dans registre.json n'est pas repris : la clé est le sha1 du lien
 normalisé (comme dans dossier.py), un ancien registre est réindexé à la lecture.
 
@@ -73,7 +76,8 @@ UA = "Mozilla/5.0 (veille-analyseur-grize; usage de recherche)"
 SUIVI = re.compile(r"^(utm_|at_|xtor$|oc$|fbclid$|gclid$)")   # paramètres de suivi, retirés des liens
 PROCHE = 8   # « près de » pour exclure_pres_de : nombre de mots au plus entre les deux
 HEURE_COLLECTE = 19   # heure de veille.timer : avant elle, une collecte peut rattraper celle de la veille
-ATTENTE_CERTIFICAT = 300   # secondes avant de retenter un fil dont le certificat a été refusé
+ATTENTE_CERTIFICAT = 300   # secondes avant de retenter un fil dont le certificat a été refusé (ou en 429)
+ESPACEMENT_MEME_SITE = 20  # secondes au moins entre deux requêtes au même site (Google News : 429)
 
 
 # ---------- utilitaires ----------
@@ -202,7 +206,21 @@ def lire_reponse(r):
     return brut
 
 
+_derniere_requete = {}   # site -> time.monotonic() de la dernière requête
+
+
+def espacer(url, espacement=ESPACEMENT_MEME_SITE):
+    """Attend qu'espacement secondes soient passées depuis la dernière requête à ce site."""
+    site = urllib.parse.urlsplit(url).hostname or ""
+    if site in _derniere_requete:
+        reste = espacement - (time.monotonic() - _derniere_requete[site])
+        if reste > 0:
+            time.sleep(reste)
+    _derniere_requete[site] = time.monotonic()
+
+
 def telecharger(url, timeout=20):
+    espacer(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return lire_reponse(r)
@@ -237,6 +255,11 @@ def certificat_refuse(e):
     return isinstance(e, ssl.SSLCertVerificationError)
 
 
+def trop_de_requetes(e):
+    """Vrai si le site a répondu 429 Too Many Requests."""
+    return isinstance(e, urllib.error.HTTPError) and e.code == 429
+
+
 def lire_fils(feeds, echecs, attente=ATTENTE_CERTIFICAT):
     """Donne (fil, articles) pour chaque fil lu ; les fils illisibles vont dans echecs.
     Un certificat refusé tient souvent au réseau du moment (portail Wi-Fi, filtre qui
@@ -247,7 +270,7 @@ def lire_fils(feeds, echecs, attente=ATTENTE_CERTIFICAT):
         try:
             articles = lire_fil(telecharger(f["url"]))
         except Exception as e:
-            if attente and certificat_refuse(e):
+            if attente and (certificat_refuse(e) or trop_de_requetes(e)):
                 a_retenter.append(f)
             else:
                 echecs.append((f["nom"], str(e)[:120]))
@@ -255,7 +278,7 @@ def lire_fils(feeds, echecs, attente=ATTENTE_CERTIFICAT):
         yield f, articles
     if not a_retenter:
         return
-    print(f"Certificat refusé pour {len(a_retenter)} fil(s) ({', '.join(f['nom'] for f in a_retenter)}) : "
+    print(f"Certificat refusé ou 429 pour {len(a_retenter)} fil(s) ({', '.join(f['nom'] for f in a_retenter)}) : "
           f"nouvel essai dans {attente // 60} min", flush=True)
     time.sleep(attente)
     for f in a_retenter:
