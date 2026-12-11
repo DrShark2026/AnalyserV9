@@ -362,6 +362,7 @@
           <button class="primary" id="btn-batch-run">Analyser</button>
           <button class="ghost" id="btn-batch-clear">Effacer</button>
           <button class="ghost" id="btn-batch-export">Exporter en JSON</button>
+          <button class="ghost" id="btn-ironie">Soupçon d'ironie</button>
           <button class="ghost" id="btn-demo">Exemple analysé</button>
         </div>
         <label style="display:flex;align-items:center;gap:.4rem;font-family:'JetBrains Mono', monospace;font-size:.75rem;color:var(--ink-soft);margin:.4rem 0;cursor:pointer;">
@@ -372,6 +373,7 @@
       </div>
       <div class="batch-results-col">
         <div id="batch-results"></div>
+        <div id="ironie-results"></div>
       </div>
     </div>
   </div>
@@ -405,6 +407,7 @@ const STRINGS = {
     batchRun:'Analyser',
     batchClear:'Effacer',
     batchExport:'Exporter en JSON',
+    ironie:'Soupçon d’ironie',
     batchLabelVerite:'vérité terrain', batchLabelRisque:'risque détecté', batchLabelNotions:'notions',
     batchLabelDets:'déterminations', batchLabelDoubleAlpha:'double α',
     batchDetsHeader:'Déterminations (relations entre notions — seul terrain de ρ1-ρ4 / θ5)',
@@ -468,6 +471,7 @@ const STRINGS = {
     batchRun:'Analyze',
     batchClear:'Clear',
     batchExport:'Export as JSON',
+    ironie:'Irony suspicion',
     batchLabelVerite:'ground truth', batchLabelRisque:'risk detected', batchLabelNotions:'notions',
     batchLabelDets:'determinations', batchLabelDoubleAlpha:'double alpha',
     batchDetsHeader:'Determinations (relations between notions — the only ground for ρ1-ρ4 / θ5)',
@@ -689,6 +693,7 @@ function applyStrings(){
   document.getElementById('tab-btn-lot').textContent = s.tabLot;
   document.getElementById('btn-batch-clear').textContent = s.batchClear;
   document.getElementById('btn-batch-export').textContent = s.batchExport;
+  { const bi = document.getElementById('btn-ironie'); if(bi && s.ironie) bi.textContent = s.ironie; }
   document.getElementById('pec-title').textContent = s.pecTitle;
   renderPEC();
   document.getElementById('ref-summary').textContent = s.refSummary;
@@ -2302,6 +2307,79 @@ async function exportBatchResults(){
   URL.revokeObjectURL(url);
 }
 document.getElementById('btn-batch-export').addEventListener('click', exportBatchResults);
+
+/* ===== Couche "soupçon d'ironie" (prototype, post-traitement) =====
+   Agrège les champs déjà produits (pec, déterminations, opérations) en un
+   indice d'ironie motivé. Ne touche pas au moteur. Signature visée :
+   voix mise en scène ET désavouée (Ducrot / mention échoïque), réfutation,
+   inflation — pas la simple non-adhésion (qui ferait prendre le reportage
+   pour de l'ironie). Verdict gradué qui montre ses raisons, pas binaire. */
+const IRONIE_SEUIL = 3.5;
+const IRONIE_DISTANCE = new Set(['refutee','suspendue','contestee']);
+const IRONIE_MOTS = /ironi|antiphras|d[eé]rision/i;
+
+function scoreIronie(item){
+  let core = 0, boost = 0; const raisons = []; let staged = 0;
+  (item.pec || []).forEach(function(p){
+    const src = p.source || '', adh = p.adhesion || '', fon = p.fonction || '', mod = p.modalite || '';
+    if(src === 'enonciateur_mis_en_scene' && IRONIE_DISTANCE.has(adh)){ core += 3; staged++; }
+    else if(src === 'enonciateur_mis_en_scene'){ core += 1; }
+    if(fon === 'refutation'){ core += 1; raisons.push('réfutation'); }
+    if(IRONIE_MOTS.test(mod)){ core += 1.5; raisons.push('modalité : ' + mod); }
+  });
+  if(staged) raisons.push(staged + ' voix mise(s) en scène et désavouée(s)');
+  (item.determinations || []).forEach(function(d){
+    const co = d.classe_objet || {};
+    if(co.pole === 'inflation'){ core += 1.5; raisons.push('classe-objet en inflation'); }
+  });
+  if(item.antiphrase && item.antiphrase.length){ core += 3; raisons.push('antiphrase signalée'); }
+  let hyp = 0, dist = 0;
+  (item.operations || []).forEach(function(op){ if(op.hyperbole) hyp++; if(op.marquage === 'lambda_distance') dist++; });
+  (item.determinations || []).forEach(function(d){ if(d.marquage === 'lambda_distance') dist++; });
+  if(hyp) boost += Math.min(hyp,4) * 0.3;
+  if(dist) boost += Math.min(dist,4) * 0.3;
+  const total = core + (core > 0 ? boost : 0);
+  if(hyp && core > 0) raisons.push(hyp + ' hyperbole(s)');
+  if(dist && core > 0) raisons.push(dist + ' marque(s) de distance');
+  return { total: Math.round(total*10)/10, core: core, raisons: raisons };
+}
+
+function titreIronie(item){
+  const t = (item.texte || item.texte_analyse || '').trim();
+  return t.split('\n')[0].slice(0, 90);
+}
+
+function detecterIronie(){
+  const box = document.getElementById('ironie-results');
+  if(!box) return;
+  if(!lastBatchResults || lastBatchResults.length === 0){
+    box.innerHTML = '<p class="instructions">Analysez d\'abord un corpus, puis relancez la détection.</p>';
+    return;
+  }
+  const rows = lastBatchResults.map(function(it){ return { s: scoreIronie(it), it: it }; })
+                               .filter(function(r){ return r.s.core > 0 && r.s.total >= IRONIE_SEUIL; });
+  rows.sort(function(a,b){ return b.s.total - a.s.total; });
+  const nb = lastBatchResults.length;
+  let html = '<h3 style="margin-top:1rem;">Soupçon d\'ironie <span style="font-weight:400;color:var(--ink-soft);">(prototype, post-traitement)</span></h3>';
+  html += '<p class="instructions">' + rows.length + ' présomption(s) sur ' + nb + ' pièce(s), seuil ' + IRONIE_SEUIL +
+          '. Indice gradué et motivé, pas un verdict : voix mise en scène et désavouée, réfutation, inflation.</p>';
+  if(rows.length === 0){
+    html += '<p class="instructions">Aucune présomption. Sur un corpus factuel, c\'est souvent la bonne réponse : l\'ironie vit dans les chroniques et les tribunes.</p>';
+  } else {
+    html += '<ul style="list-style:none;padding:0;margin:0;">';
+    rows.slice(0, 40).forEach(function(r){
+      const seen = new Set();
+      const rr = r.s.raisons.filter(function(x){ if(seen.has(x)) return false; seen.add(x); return true; });
+      html += '<li style="margin:.5rem 0;padding:.5rem .6rem;border-left:3px solid var(--accent, #c0552f);background:var(--paper-soft, rgba(0,0,0,.02));">' +
+              '<strong>[' + r.s.total + ']</strong> ' + escapeHtmlBatch(titreIronie(r.it)) +
+              '<br><span style="font-family:\'JetBrains Mono\',monospace;font-size:.72rem;color:var(--ink-soft);">' +
+              escapeHtmlBatch(rr.slice(0,6).join(' · ')) + '</span></li>';
+    });
+    html += '</ul>';
+  }
+  box.innerHTML = html;
+}
+document.getElementById('btn-ironie').addEventListener('click', detecterIronie);
 
 function escapeHtmlBatch(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
